@@ -1,0 +1,70 @@
+name: Build Browser Yur APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'BrowserYur-Android-Project.zip'
+      - '.github/workflows/build-yur.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -e
+          unzip -o BrowserYur-Android-Project.zip -d .
+          test -f BrowserYur/settings.gradle
+          test -f BrowserYur/app/build.gradle
+          test -f BrowserYur/app/src/main/AndroidManifest.xml
+          test -f BrowserYur/app/yur.jks
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        run: gradle -p BrowserYur --no-daemon assembleDebug
+
+      - name: Rename APK to BrowserYur.apk
+        shell: bash
+        run: |
+          set -e
+          SRC=BrowserYur/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$SRC"
+          mkdir -p dist
+          cp "$SRC" dist/BrowserYur.apk
+          ls -l dist
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrowserYur-APK
+          path: dist/BrowserYur.apk
+          if-no-files-found: error
+          retention-days: 7
